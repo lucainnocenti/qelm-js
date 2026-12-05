@@ -40,12 +40,44 @@ From a CDN, import the single-file bundle at a pinned tag:
 import { Random, createFrame } from 'https://cdn.jsdelivr.net/gh/lucainnocenti/qelm-js@v0.3.0/dist/qelm.js';
 ```
 
+## Train from single-shot outcomes
+
+The online estimator calibrates an unknown measurement using classically known
+training states. It stores sufficient statistics instead of a growing training
+matrix. The simulator below generates the measurement outcomes; only the
+state coordinates and observed outcome frequencies reach the estimator.
+
+```js
+import { OnlineShadowReadout, Random, randomIsometry, randomPureState,
+  createFrame, stateCoordinates, sampleFrequencies, dot } from 'qelm-lab';
+
+const rng = new Random(42);
+const simulatedDevice = createFrame(randomIsometry(8, 2, rng));
+const online = new OnlineShadowReadout({ outcomes: 8, dimension: 2 });
+for (let i = 0; i < 4096; i++) {
+  const state = randomPureState(2, rng);
+  const outcome = sampleFrequencies(simulatedDevice.probabilities(state), 1, rng);
+  online.update(stateCoordinates(state), outcome);
+}
+const { weights, diagnostics } = online.readout([1, -1, 0, 0]); // Pauli Z
+const testState = randomPureState(2, rng);
+const testFrequencies = sampleFrequencies(simulatedDevice.probabilities(testState), 1000, rng);
+const prediction = dot(weights, testFrequencies);
+```
+
+Known state coordinates are required, beyond scalar training labels. Full state
+and measurement rank is required to recover every observable. Finite training
+data and poor measurement conditioning can make inversion unstable; consult
+the returned diagnostics. Inference still has its own shot noise. The API
+notes explain these assumptions and the optional pure-Haar state prior.
+
 ## Modules
 
 - `random.js`: reproducible sfc32 random streams and derived seeds.
 - `quantum.js`: Haar-random states and isometric POVMs, validated frames with fast Born probabilities, Hilbert–Schmidt coordinates, depolarizing mixture, and qubit effects.
 - `sampling.js`: fast exact multinomial, Gaussian, and per-shot categorical frequencies, binomial draws, and their covariance.
 - `linalg.js`: one-sided Jacobi SVD, ridge/pseudoinverse readouts (also on row prefixes), and a symmetric eigensolver.
+- `online.js`: streaming measurement calibration and readout recovery from known states, with empirical or pure-Haar state frames and direct-SVD inversion.
 - `stats.js`: quantiles and empirical prediction error decomposition.
 - `experiment.js`: parameter grids, cancellable sequential sweeps, and CSV.
 - `browser.js`: observable state, frame scheduling, canvas line charts, downloads, and a module-worker client with progress and cancellation. Import separately via `qelm-lab/browser` or `src/browser.js`.
@@ -53,3 +85,4 @@ import { Random, createFrame } from 'https://cdn.jsdelivr.net/gh/lucainnocenti/q
 `dist/qelm.js` bundles the core modules (everything except `browser.js`); regenerate it with `npm run build` after editing `src/`. The tests check that it is up to date. See [CHANGELOG.md](CHANGELOG.md) for changes between versions.
 
 These are small educational building blocks, not a general quantum simulator or production numerical linear algebra package. Validate results against trusted solvers for research calculations, particularly for ill-conditioned or large problems. See the API notes for conventions and performance limits.
+
