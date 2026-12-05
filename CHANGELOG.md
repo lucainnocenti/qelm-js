@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `OnlineShadowReadout` for streaming calibration from known state coordinates
+  and finite-shot outcome frequencies or one categorical outcome per state.
+- Empirical state-frame inversion and optional pure-Haar state prior, with
+  separate state-frame and measurement-map rank/conditioning diagnostics.
+- `pseudoInverse` using the existing direct Jacobi SVD; readout recovery avoids
+  forming the measurement Gram matrix.
+- Regression coverage for exact measurement recovery, state/outcome update
+  equivalence, general-dimensional Haar priors, rank loss and reset/validation.
+
+### Changed
+- The bundle builder accepts validated unaliased named imports from earlier
+  bundled core modules. It still rejects unsupported imports and name clashes.
+
 ## 0.3.0
 
 Random streams and sampling algorithms changed, so seeded results differ from 0.2.0. Results cached from 0.2.0 should be regenerated.
@@ -22,3 +38,4 @@ Random streams and sampling algorithms changed, so seeded results differ from 0.
 
 ### Removed
 - `hello.js`.
+

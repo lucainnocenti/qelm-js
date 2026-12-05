@@ -36,6 +36,76 @@ Pass `validate: false` in hot loops when `p` comes from a validated frame. `bino
 
 `symmetricEigen(matrix, {tolerance, maxSweeps})` returns descending `{value, vector}` pairs from a Jacobi eigensolver and throws if it fails to converge.
 
+## Online quantum readout calibration
+
+`new OnlineShadowReadout({outcomes, dimension, rcond = 1e-10})` accumulates a
+measurement model from known training states and observed outcomes. `dimension`
+is the Hilbert-space dimension `d`, so state and observable vectors have `d*d`
+entries in the same orthonormal Hermitian basis as `stateCoordinates`. The
+identity vector has ones in the first `d` entries and zeros elsewhere.
+
+- `update(stateCoordinates, frequencies)` adds one state with a normalized
+  nonnegative frequency vector of length `outcomes`. Exact probabilities are
+  also accepted for simulation. State coordinates must be finite; callers are
+  responsible for supplying valid density operators.
+- `updateOutcome(stateCoordinates, outcome)` adds one categorical outcome, an
+  integer from zero to `outcomes - 1`. Calling it once per known state implements
+  single-shot training.
+- `reset()` clears the accumulators. The `samples` property counts updates, not
+  physical shots hidden inside an empirical frequency vector.
+- `estimatedEffects({statePrior = 'empirical', stateFrameRcond = rcond})` returns
+  estimated effect-coordinate rows, the empirical state frame and its rank and
+  conditioning diagnostics.
+- `readout(targetCoordinates, {statePrior = 'empirical', stateFrameRcond = rcond,
+  measurementRcond = rcond})` returns `{weights, estimatedEffects, stateFrame,
+  samples, diagnostics}`. Predict with `dot(weights, frequencies)`. Returned
+  data are plain arrays and structured-cloneable.
+
+For state vectors `x_i` and measured frequencies `f_i`, the empirical estimator
+accumulates `M = mean(f_i x_i^T)` and `F = mean(x_i x_i^T)`, estimates the measurement
+matrix `Ehat = M F^+`, and solves `Ehat^T w = target` by direct SVD. Memory is
+`O(outcomes*d*d + d^4)`, independent of the number of training states. State
+coordinates are an essential input: this is not a supervised estimator using
+only scalar target labels. The actual POVM is not supplied to the estimator.
+
+The optional `statePrior: 'haar'` uses the known pure-state Haar frame inverse:
+each estimated effect is `d*(d+1)*mean(f_a*x) - d*mean(f_a)*identity`. This prior
+is appropriate for uniformly distributed pure states in dimension `d`; it is
+not a general replacement for the empirical frame on a different ensemble.
+
+Each `update` weights a state equally. For a fixed number of shots per state,
+averaged-frequency updates and repeated categorical updates agree after
+normalization. If shot counts differ between states, repeated categorical
+updates weight states by shot count whereas one frequency update per state
+weights states equally. Both the state frame and the outcome-state cross moment
+must use the same weighting.
+
+`stateFrameRcond` truncates singular values of the empirical state frame.
+`measurementRcond` truncates singular values of the estimated measurement
+matrix itself. A cutoff applied to the measurement Gram matrix corresponds to
+the square of this latter cutoff. Diagnostics report the condition number over
+retained modes and a separate `fullRank` flag; a finite retained condition does
+not imply informational completeness. `diagnostics.measurement.fullRank` means
+rank `d*d`, including for an undercomplete measurement with fewer outcomes.
+
+The estimator uses no ridge penalty, positivity projection or prediction
+clipping. Inverting estimated matrices can amplify noise and introduce finite
+sample bias, especially close to rank loss. It does not claim that finite-data
+readout weights are unbiased, nor that one shot suffices for noiseless
+inference. Training-shot budgets and inference-shot budgets must be tracked
+separately. Target observables/labels and known state preparations are treated
+as classical inputs; their acquisition cost is outside this API.
+
+`pseudoInverse(rows, {rcond = 1e-10})` exposes the direct-SVD pseudoinverse used
+for state-frame inversion. It returns `{inverse, rank, singularValues,
+condition, fullRank, cutoff, converged}`. Here `fullRank` means rank equal to
+`min(rows, columns)`; use explicit rank for informational-completeness tests.
+It throws on invalid inputs or SVD non-convergence.
+
+Algorithmic references: [How to train quantum models with a single shot per
+state](https://arxiv.org/abs/2611.35093), and Alessandro Romancino's
+[`ShadowReadoutEstimator`](https://github.com/alex180500/online-qml/blob/502bfd9d64559a8538fece179a72081594138d6b/src/online_qml/estimators.py).
+
 ## Statistics and sweeps
 
 `quantile(values, q)` uses linear interpolation at `(n − 1)q`. `summarize` gives sample variance (zero for n=1), median, and 5th/95th percentiles, sorting once. `predictionMetrics(predictions, truth)` uses **population** variance over the provided predictions, so MSE = bias² + variance exactly up to rounding. It does not estimate the separate training/test noise components or analytical Haar averages.
@@ -61,3 +131,4 @@ self.onmessage = ({ data: { id, payload } }) => {
 ```
 
 The example uses short main-thread batches for clarity. For longer computations use a worker, chunk your work, or both. Worker messages must be structured-cloneable; `fitReadout` results contain a `predict` function, so send `weights` and diagnostics rather than the full result.
+
